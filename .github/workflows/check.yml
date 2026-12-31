@@ -3,7 +3,7 @@ on: { push: { branches: [main] } }
 permissions: { contents: read }
 jobs:
   network:
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] } }
+    strategy: { fail-fast: false, matrix: { part: [a20, b20, c22, d24, e24] } }
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -25,9 +25,10 @@ jobs:
       - name: Ask the real network
         shell: bash
         run: |
-          export ANTSEED_DEBUG=1
-          for r in 1 2 3 4 5 6 7 8; do
-            [ $(( (r + ${{ matrix.part }}) % 2 )) = 0 ] && O="old new" || O="new old"
-            for w in $O; do timeout 240 node $w/apps/cli/dist/cli/index.js network browse --json --top 500 > $w$r.json 2> $w$r.raw || echo "$w $r exit $?"; grep -hE "MetadataResolver|PeerLookup|Found" $w$r.raw $w$r.json > $w$r.err || true; done
-          done
-          node sum.mjs ${{ matrix.part }} 8
+          export ANTSEED_DEBUG=1 PART=${{ matrix.part }}
+          for w in old new; do timeout 240 node $w/apps/cli/dist/cli/index.js network browse --json --top 500 > $w.txt 2>&1 || echo "$w exit $?"; done
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ endsWith(matrix.part, '20') && '20' || endsWith(matrix.part, '22') && '22' || '24' }}" }
+      - name: Only the lookup, many times
+        shell: bash
+        run: ANTSEED_DEBUG=1 PART=${{ matrix.part }} node many.mjs 80 old.txt new.txt
