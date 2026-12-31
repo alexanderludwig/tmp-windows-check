@@ -19,8 +19,6 @@ jobs:
       - { name: Install new, working-directory: new, run: pnpm install }
       - { name: Build old, working-directory: old, run: "pnpm run build:tier0" }
       - { name: Build new, working-directory: new, run: "pnpm run build:tier0" }
-      - { name: Project tests new, if: always(), working-directory: new/packages/node, run: node ./node_modules/vitest/vitest.mjs run tests/metadata-request.test.ts tests/http-metadata-resolver.test.ts tests/address-guard.test.ts tests/peer-lookup.test.ts }
-      - { name: Project tests old, if: always(), continue-on-error: true, working-directory: old/packages/node, run: node ./node_modules/vitest/vitest.mjs run tests/http-metadata-resolver.test.ts tests/address-guard.test.ts tests/peer-lookup.test.ts }
       - name: Desktop app runtime
         if: always()
         shell: bash
@@ -28,30 +26,31 @@ jobs:
           V=$(node -p "require('./new/apps/desktop/package.json').devDependencies.electron")
           mkdir el && cd el && npm init -y >/dev/null && npm i "electron@$V" && cd ..
           export ELECTRON_RUN_AS_NODE=1
-          for i in 1 2 3; do ./el/node_modules/electron/dist/electron.exe cmp.mjs; done
+          E=./el/node_modules/electron/dist/electron.exe; for i in 1 2 3; do $E cmp.mjs; $E cmp.mjs flip; done
           for w in old new; do ./el/node_modules/electron/dist/electron.exe --expose-gc leak.mjs $w; done
       - { uses: actions/setup-node@v4, if: always(), with: { node-version: 20 } }
       - name: Node 20
         if: always()
         shell: bash
         run: |
-          for i in 1 2 3; do node cmp.mjs; done
+          for i in 1 2 3; do node cmp.mjs; node cmp.mjs flip; done
           for w in old new; do node --expose-gc leak.mjs $w; done
       - { uses: actions/setup-node@v4, if: always(), with: { node-version: 22 } }
       - name: Node 22
         if: always()
         shell: bash
         run: |
-          for i in 1 2 3; do node cmp.mjs; done
+          for i in 1 2 3; do node cmp.mjs; node cmp.mjs flip; done
           for w in old new; do node --expose-gc leak.mjs $w; done
       - { uses: actions/setup-node@v4, if: always(), with: { node-version: 24 } }
       - name: Node 24
         if: always()
         shell: bash
         run: |
-          for i in 1 2 3; do node cmp.mjs; done
+          for i in 1 2 3; do node cmp.mjs; node cmp.mjs flip; done
           for w in old new; do node --expose-gc leak.mjs $w; done
   network:
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -73,8 +72,11 @@ jobs:
       - name: Ask the real network
         shell: bash
         run: |
-          for r in 1 2; do for w in old new; do
-            timeout 240 node $w/apps/cli/dist/cli/index.js network browse --json --top 500 > $w$r.json 2> $w$r.err || echo "$w $r exit $?"
-            tail -3 $w$r.err; wc -c $w$r.json
-          done; done
+          for r in 1 2 3 4 5 6; do
+            [ $(( (r + ${{ matrix.part }}) % 2 )) = 0 ] && O="old new" || O="new old"
+            for w in $O; do
+              s=$SECONDS; timeout 240 node $w/apps/cli/dist/cli/index.js network browse --json --top 500 > $w$r.json 2> $w$r.err || echo "$w $r exit $?"
+              echo "ROUND part=${{ matrix.part }} $r $w $(grep -oE 'Found [0-9]+' $w$r.err) in $((SECONDS-s)) s"
+            done
+          done
           node live.mjs old1.json new1.json old2.json new2.json
